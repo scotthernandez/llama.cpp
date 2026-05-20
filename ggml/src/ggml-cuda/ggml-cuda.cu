@@ -344,6 +344,18 @@ static ggml_cuda_device_info ggml_cuda_init() {
             }
         }
     }
+    // Check if all available CUDA devices share the same compute capability.
+    // This is used as a safety check for enabling multi-GPU graph optimizations.
+    info.all_devices_same_cc = true;
+    if (info.device_count > 1) {
+        int first_cc = info.devices[0].cc;
+        for (int i = 1; i < info.device_count; ++i) {
+            if (info.devices[i].cc != first_cc) {
+                info.all_devices_same_cc = false;
+                break;
+            }
+        }
+    }
 
     return info;
 }
@@ -4558,10 +4570,12 @@ static void ggml_backend_cuda_graph_optimize(ggml_backend_t backend, ggml_cgraph
 
     ggml_cuda_stream_context & stream_context = cuda_ctx->stream_context();
     stream_context.reset();
-
-    if (!use_cuda_graph || ggml_backend_cuda_get_device_count() != 1) {
+    // Affirmative check: Enable CUDA graph optimization on multi-GPU setups
+    // ONLY if all GPUs have identical architectures to prevent segmentation faults.
+    if (!use_cuda_graph || (ggml_backend_cuda_get_device_count() != 1 && !ggml_cuda_info().all_devices_same_cc)) {
         return;
     }
+
 
     // number of out-degrees for a particular node
     std::unordered_map<const ggml_tensor *, int> fan_out;
